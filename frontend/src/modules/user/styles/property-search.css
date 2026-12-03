@@ -1,0 +1,104 @@
+.search-page-container {
+  max-width: 960px;
+  margin: 0 auto;
+}
+
+.search-header h2 {
+  margin: 0 0 6px;
+  color: #142b46;
+  font-size: 22px;
+}
+
+.search-header p {
+  margin: 0 0 20px;
+  color: #64748b;
+  font-size: 13px;
+}
+
+.search-filter-card {
+  background: #ffffff;
+  border: 1px solid #e8edf3;
+  border-radius: 14px;
+  padding: 22px;
+  margin-bottom: 24px;
+}
+
+.filter-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.filter-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.filter-field label {
+  font-size: 12px;
+  font-weight: bold;
+  color: #334155;
+}
+
+.filter-field input,
+.filter-field select {
+  padding: 10px 12px;
+  border: 1px solid #d8e0ea;
+  border-radius: 8px;
+  font-size: 13px;
+  color: #142b46;
+  background: #f8fafc;
+}
+
+.size-input-pair {
+  display: flex;
+  gap: 6px;
+}
+
+.size-input-pair input {
+  width: 55%;
+}
+
+.size-input-pair select {
+  width: 45%;
+}
+
+.filter-actions {
+  margin-top: 18px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.search-submit-btn {
+  padding: 11px 22px;
+  border: none;
+  border-radius: 8px;
+  background: #142b46;
+  color: #ffffff;
+  font-weight: bold;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.search-submit-btn:hover {
+  background: #1f3f66;
+}
+
+.search-results-section h3 {
+  margin: 0 0 16px;
+  color: #142b46;
+  font-size: 16px;
+}
+
+@media (max-width: 900px) {
+  .filter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 540px) {
+  .filter-grid {
+    grid-template-columns: 1fr;
+  }
+}

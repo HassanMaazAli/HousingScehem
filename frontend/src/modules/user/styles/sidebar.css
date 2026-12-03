@@ -1,0 +1,163 @@
+
+.user-sidebar {
+  width: 260px;
+  min-width: 260px;
+  height: 100vh;
+  position: fixed;
+  top: 0;
+  left: 0;
+  background: #142b46;
+  color: white;
+  display: flex;
+  flex-direction: column;
+  z-index: 100;
+  padding: 25px 17px;
+  overflow-y: auto;
+}
+
+.sidebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 5px 8px 30px;
+}
+
+.brand-icon {
+  width: 43px;
+  height: 43px;
+  border-radius: 12px;
+  background: #d9a441;
+  display: grid;
+  place-items: center;
+  color: #142b46;
+  font-size: 24px;
+  font-weight: bold;
+}
+
+.sidebar-brand h2 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.sidebar-brand h2 span {
+  color: #e1b65e;
+}
+
+.sidebar-brand small {
+  display: block;
+  margin-top: 5px;
+  color: #a9b8ca;
+  font-size: 11px;
+}
+
+.sidebar-section-title {
+  color: #879bb2;
+  font-size: 11px;
+  font-weight: bold;
+  letter-spacing: 1.2px;
+  padding: 10px 12px;
+}
+
+.sidebar-navigation {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sidebar-link {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 12px 13px;
+  border-radius: 8px;
+  text-decoration: none;
+  color: #c2ccda;
+  font-size: 13px;
+  transition: 0.2s;
+}
+
+.sidebar-link:hover {
+  background: #233f60;
+  color: white;
+}
+
+.sidebar-link.active {
+  background: #d9a441;
+  color: #142b46;
+  font-weight: bold;
+}
+
+.sidebar-icon {
+  width: 22px;
+  text-align: center;
+  font-size: 19px;
+}
+
+.sidebar-footer {
+  margin-top: auto;
+  padding: 15px 10px;
+  border-top: 1px solid #30455f;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.sidebar-footer-icon {
+  width: 35px;
+  height: 35px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: #263f5c;
+  color: #e1b65e;
+}
+
+.sidebar-footer strong,
+.sidebar-footer small {
+  display: block;
+}
+
+.sidebar-footer strong {
+  font-size: 12px;
+}
+
+.sidebar-footer small {
+  color: #a9b8ca;
+  font-size: 10px;
+  margin-top: 5px;
+}
+
+.sidebar-overlay {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .user-sidebar {
+    transform: translateX(-100%);
+    transition: transform 0.3s ease;
+  }
+
+  .user-sidebar.sidebar-open {
+    transform: translateX(0);
+  }
+
+  .sidebar-overlay {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.45);
+    z-index: 90;
+  }
+}
+
+/* Sidebar full-height fix */
+.user-sidebar {
+  position: fixed !important;
+  top: 0 !important;
+  bottom: 0 !important;
+  left: 0 !important;
+  height: auto !important;
+  min-height: 100vh;
+  overflow-y: auto;
+  overflow-x: hidden;
+}

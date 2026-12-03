@@ -1,0 +1,130 @@
+
+.stat-card {
+  background: #ffffff;
+  border: 1px solid #e9edf2;
+  border-radius: 12px;
+  padding: 20px;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.stat-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 5px 18px rgba(20, 43, 70, 0.07);
+}
+
+.stat-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.stat-card-title {
+  color: #8792a2;
+  font-size: 13px;
+  margin: 0 0 12px;
+}
+
+.stat-card-value {
+  color: #142b46;
+  font-size: 27px;
+  margin: 0;
+}
+
+.stat-card-icon {
+  width: 46px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+  border-radius: 11px;
+  font-size: 22px;
+}
+
+.stat-card-description {
+  color: #8792a2;
+  font-size: 11px;
+  margin: 15px 0 0;
+}
+
+.user-overview {
+  width: 100%;
+}
+
+.dashboard-heading h1 {
+  font-size: 27px;
+  margin: 0;
+  color: #142b46;
+}
+
+.dashboard-heading p {
+  color: #8792a2;
+  margin: 9px 0 25px;
+  font-size: 14px;
+}
+
+.dashboard-welcome-card {
+  background: linear-gradient(120deg, #142b46, #274e70);
+  border-radius: 13px;
+  padding: 30px;
+  min-height: 185px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: white;
+  overflow: hidden;
+}
+
+.dashboard-welcome-card > div:first-child {
+  max-width: 520px;
+}
+
+.welcome-label {
+  color: #e1b65e;
+  font-size: 11px;
+  font-weight: bold;
+  letter-spacing: 1.5px;
+}
+
+.dashboard-welcome-card h2 {
+  font-size: 23px;
+  margin: 12px 0;
+}
+
+.dashboard-welcome-card p {
+  color: #d0dbe7;
+  line-height: 1.7;
+  font-size: 13px;
+  margin: 0;
+}
+
+.welcome-decoration {
+  font-size: 115px;
+  font-weight: bold;
+  color: rgba(255, 255, 255, 0.12);
+}
+
+.dashboard-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+@media (max-width: 1000px) {
+  .dashboard-stats-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 550px) {
+  .dashboard-stats-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .dashboard-welcome-card {
+    padding: 22px;
+  }
+
+  .welcome-decoration {
+    display: none;
+  }
+}

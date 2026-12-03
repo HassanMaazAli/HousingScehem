@@ -1,0 +1,149 @@
+.buyer-feed-container {
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+.create-post-prompt {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: #ffffff;
+  border: 1px solid #e8edf3;
+  border-radius: 12px;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+}
+
+.prompt-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: #142b46;
+  color: #e1b65e;
+  display: grid;
+  place-items: center;
+  font-weight: bold;
+  flex-shrink: 0;
+}
+
+.prompt-input-btn {
+  flex: 1;
+  text-align: left;
+  background: #f3f6fa;
+  border: 1px solid #e2e8f0;
+  border-radius: 24px;
+  padding: 11px 16px;
+  color: #64748b;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.prompt-input-btn:hover {
+  background: #e9eff6;
+  color: #142b46;
+}
+
+.location-bar {
+  background: #ffffff;
+  border: 1px solid #e8edf3;
+  border-radius: 12px;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+}
+
+.location-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.location-select-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex: 1;
+  min-width: 150px;
+}
+
+.location-select-group label {
+  font-size: 11px;
+  font-weight: bold;
+  color: #64748b;
+  text-transform: uppercase;
+}
+
+.location-select-group select {
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1px solid #d8e0ea;
+  background: #f8fafc;
+  color: #142b46;
+  font-size: 13px;
+}
+
+.gps-detect-btn {
+  padding: 9px 14px;
+  border-radius: 8px;
+  border: 1px solid #d9a441;
+  background: #fffbeb;
+  color: #142b46;
+  font-size: 12px;
+  font-weight: bold;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.gps-detect-btn:hover {
+  background: #fef3c7;
+}
+
+.location-error {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: #b91c1c;
+}
+
+.feed-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.feed-tab {
+  padding: 8px 16px;
+  border-radius: 20px;
+  border: 1px solid #dce3ec;
+  background: #ffffff;
+  color: #475569;
+  font-size: 13px;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.feed-tab.active {
+  background: #142b46;
+  color: #ffffff;
+  border-color: #142b46;
+}
+
+.feed-stream {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.feed-empty-state {
+  background: #ffffff;
+  border: 1px solid #e8edf3;
+  border-radius: 12px;
+  padding: 40px 24px;
+  text-align: center;
+  color: #64748b;
+}
+
+.feed-empty-state h3 {
+  margin: 0 0 8px;
+  color: #142b46;
+}
