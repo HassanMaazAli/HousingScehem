@@ -1,17 +1,29 @@
 import { useState } from 'react';
-import { useNavigate, useOutletContext } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { api } from '../../../lib/api';
-import { PAKISTAN_CITIES, detectBrowserLocation } from '../services/locationService';
+import LocationPickerMap from '../components/LocationPickerMap';
+
+const FACILITY_OPTIONS = [
+  'Electricity',
+  'Sui Gas',
+  'Water Supply',
+  'Sewerage',
+  'Corner Plot',
+  'Park Facing',
+  'Main Boulevard',
+  'Car Parking',
+  'Boundary Wall',
+  'Security / Gated',
+];
 
 export default function CreateProperty() {
-  const { user, setMode } = useOutletContext();
   const navigate = useNavigate();
 
   const [form, setForm] = useState({
     title: '',
     description: '',
     purpose: 'sale',
-    property_type: 'plot',
+    property_type: 'house',
     price: '',
     area_size: '',
     area_unit: 'marla',
@@ -19,69 +31,39 @@ export default function CreateProperty() {
     area: '',
     society: '',
     address: '',
-    latitude: 33.7467,
-    longitude: 72.4008,
-    bedrooms: 0,
-    bathrooms: 0,
+    latitude: 33.7485,
+    longitude: 72.4012,
+    bedrooms: 3,
+    bathrooms: 3,
     floors: 1,
-    facilitiesText: '',
-    contact_name: user?.full_name || '',
+    facilities: ['Electricity', 'Water Supply'],
+    contact_name: '',
     contact_phone: '',
   });
 
-  const [selectedFiles, setSelectedFiles] = useState([]);
+  const [files, setFiles] = useState([]);
   const [previews, setPreviews] = useState([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
   const handleChange = (e) => {
     const { name, value } = e.target;
-    setForm((prev) => {
-      const next = { ...prev, [name]: value };
-      if (name === 'city') {
-        const match = PAKISTAN_CITIES.find(
-          (c) => c.city.toLowerCase() === value.trim().toLowerCase()
-        );
-        if (match) {
-          next.latitude = match.lat;
-          next.longitude = match.lng;
-        }
-      }
-      return next;
-    });
+    setForm((prev) => ({ ...prev, [name]: value }));
+  };
+
+  const toggleFacility = (item) => {
+    setForm((prev) => ({
+      ...prev,
+      facilities: prev.facilities.includes(item)
+        ? prev.facilities.filter((f) => f !== item)
+        : [...prev.facilities, item],
+    }));
   };
 
   const handleFileChange = (e) => {
-    const files = Array.from(e.target.files || []);
-    if (!files.length) return;
-
-    const combined = [...selectedFiles, ...files].slice(0, 8);
-    setSelectedFiles(combined);
-
-    const nextPreviews = combined.map((file) => ({
-      name: file.name,
-      url: URL.createObjectURL(file),
-    }));
-    setPreviews(nextPreviews);
-  };
-
-  const handleRemoveFile = (index) => {
-    URL.revokeObjectURL(previews[index]?.url);
-    setSelectedFiles((prev) => prev.filter((_, i) => i !== index));
-    setPreviews((prev) => prev.filter((_, i) => i !== index));
-  };
-
-  const handlePinGps = async () => {
-    try {
-      const gps = await detectBrowserLocation();
-      setForm((prev) => ({
-        ...prev,
-        latitude: gps.lat,
-        longitude: gps.lng,
-      }));
-    } catch (err) {
-      setError(err.message);
-    }
+    const selected = Array.from(e.target.files || []).slice(0, 8);
+    setFiles(selected);
+    setPreviews(selected.map((file) => URL.createObjectURL(file)));
   };
 
   const handleSubmit = async (e) => {
@@ -90,47 +72,29 @@ export default function CreateProperty() {
     setError('');
 
     try {
-      // 1. Upload selected device photos to Supabase Storage first
       let uploadedImages = [];
-      if (selectedFiles.length > 0) {
-        const uploadRes = await api.uploadPropertyImages(selectedFiles);
+      if (files.length > 0) {
+        const formData = new FormData();
+        files.forEach((file) => formData.append('images', file));
+        const uploadRes = await api.uploadPropertyImages(formData);
         uploadedImages = uploadRes.images || [];
       }
 
-      const facilities = form.facilitiesText
-        .split(',')
-        .map((item) => item.trim())
-        .filter(Boolean);
-
-      // 2. Create the property post with the uploaded photo URLs
       await api.createProperty({
-        title: form.title,
-        description: form.description,
-        purpose: form.purpose,
-        property_type: form.property_type,
+        ...form,
         price: Number(form.price),
         area_size: Number(form.area_size),
-        area_unit: form.area_unit,
-        city: form.city,
-        area: form.area,
-        society: form.society,
-        address: form.address,
-        latitude: form.latitude,
-        longitude: form.longitude,
-        bedrooms: Number(form.bedrooms),
-        bathrooms: Number(form.bathrooms),
-        floors: Number(form.floors),
-        facilities,
-        contact_name: form.contact_name,
-        contact_phone: form.contact_phone,
+        latitude: Number(form.latitude),
+        longitude: Number(form.longitude),
+        bedrooms: Number(form.bedrooms) || 0,
+        bathrooms: Number(form.bathrooms) || 0,
+        floors: Number(form.floors) || 1,
         images: uploadedImages,
       });
 
-      localStorage.setItem('user_market_mode', 'buyer');
-      setMode('buyer');
-      navigate('/dashboard');
+      navigate('/dashboard/seller/listings');
     } catch (err) {
-      setError(err.message || 'Could not publish property post.');
+      setError(err.message || 'Could not publish property listing.');
     } finally {
       setSubmitting(false);
     }
@@ -139,23 +103,23 @@ export default function CreateProperty() {
   return (
     <div className="search-page-container">
       <div className="search-header">
-        <h2>Post a Property for Sale or Rent</h2>
-        <p>Upload photos from your phone or computer. Your listing will appear in nearby buyers' feeds.</p>
+        <h2>Post a New Property</h2>
+        <p>Publish your house, plot, or commercial property with photos and an exact map pin.</p>
       </div>
 
       {error && <div className="dashboard-error">{error}</div>}
 
       <form className="search-filter-card" onSubmit={handleSubmit}>
         <div className="filter-grid">
-          <div className="filter-field" style={{ gridColumn: 'span 2' }}>
-            <label>Post Title *</label>
+          <div className="filter-field" style={{ gridColumn: '1 / -1' }}>
+            <label>Listing Title *</label>
             <input
               type="text"
               name="title"
               required
               value={form.title}
               onChange={handleChange}
-              placeholder="e.g. 5 Marla Residential Plot in Akbar Town, Kamra"
+              placeholder="e.g. 5 Marla Brand New Double Story House in Akbar Town"
             />
           </div>
 
@@ -170,8 +134,8 @@ export default function CreateProperty() {
           <div className="filter-field">
             <label>Property Type *</label>
             <select name="property_type" value={form.property_type} onChange={handleChange}>
-              <option value="plot">Plot</option>
               <option value="house">House</option>
+              <option value="plot">Plot</option>
               <option value="apartment">Apartment</option>
               <option value="shop">Shop</option>
               <option value="commercial">Commercial</option>
@@ -180,7 +144,7 @@ export default function CreateProperty() {
           </div>
 
           <div className="filter-field">
-            <label>{form.purpose === 'rent' ? 'Monthly Rent (PKR) *' : 'Total Price (PKR) *'}</label>
+            <label>Price (PKR) *</label>
             <input
               type="number"
               name="price"
@@ -188,7 +152,7 @@ export default function CreateProperty() {
               min="1"
               value={form.price}
               onChange={handleChange}
-              placeholder="e.g. 3500000"
+              placeholder="e.g. 8500000"
             />
           </div>
 
@@ -200,7 +164,6 @@ export default function CreateProperty() {
                 step="any"
                 name="area_size"
                 required
-                min="0.1"
                 value={form.area_size}
                 onChange={handleChange}
                 placeholder="e.g. 5"
@@ -222,49 +185,95 @@ export default function CreateProperty() {
               required
               value={form.city}
               onChange={handleChange}
-              placeholder="e.g. Kamra"
+              placeholder="e.g. Kamra, Attock"
             />
           </div>
 
           <div className="filter-field">
-            <label>Area / Locality *</label>
+            <label>Area / Sector *</label>
             <input
               type="text"
               name="area"
               required
               value={form.area}
               onChange={handleChange}
-              placeholder="e.g. Akbar Town"
+              placeholder="e.g. Akbar Town, Phase 2"
             />
           </div>
 
           <div className="filter-field">
-            <label>Housing Society (Optional)</label>
+            <label>Society / Phase (Optional)</label>
             <input
               type="text"
               name="society"
               value={form.society}
               onChange={handleChange}
-              placeholder="e.g. Phase 2"
+              placeholder="e.g. Air University Housing"
             />
           </div>
 
           <div className="filter-field">
-            <label>Exact GPS Coordinates</label>
-            <button type="button" className="gps-detect-btn" onClick={handlePinGps}>
-              ◎ Pin Current GPS ({Number(form.latitude).toFixed(3)}, {Number(form.longitude).toFixed(3)})
-            </button>
+            <label>Street / Block Address</label>
+            <input
+              type="text"
+              name="address"
+              value={form.address}
+              onChange={handleChange}
+              placeholder="e.g. Street 4, Block B"
+            />
+          </div>
+
+          {/* Interactive Map Picker */}
+          <div className="filter-field" style={{ gridColumn: '1 / -1' }}>
+            <label>Pin Exact Property Location on Map</label>
+            <LocationPickerMap
+              latitude={form.latitude}
+              longitude={form.longitude}
+              onSelectLocation={(picked) =>
+                setForm((prev) => ({
+                  ...prev,
+                  latitude: picked.lat,
+                  longitude: picked.lng,
+                  city: picked.city || prev.city,
+                  area: picked.area || prev.area,
+                }))
+              }
+            />
           </div>
 
           {form.property_type !== 'plot' && (
             <>
               <div className="filter-field">
                 <label>Bedrooms</label>
-                <input type="number" name="bedrooms" min="0" value={form.bedrooms} onChange={handleChange} />
+                <input
+                  type="number"
+                  min="0"
+                  name="bedrooms"
+                  value={form.bedrooms}
+                  onChange={handleChange}
+                />
               </div>
+
               <div className="filter-field">
                 <label>Bathrooms</label>
-                <input type="number" name="bathrooms" min="0" value={form.bathrooms} onChange={handleChange} />
+                <input
+                  type="number"
+                  min="0"
+                  name="bathrooms"
+                  value={form.bathrooms}
+                  onChange={handleChange}
+                />
+              </div>
+
+              <div className="filter-field">
+                <label>Floors</label>
+                <input
+                  type="number"
+                  min="1"
+                  name="floors"
+                  value={form.floors}
+                  onChange={handleChange}
+                />
               </div>
             </>
           )}
@@ -276,11 +285,12 @@ export default function CreateProperty() {
               name="contact_name"
               value={form.contact_name}
               onChange={handleChange}
+              placeholder="Owner or Dealer Name"
             />
           </div>
 
           <div className="filter-field">
-            <label>Contact Phone *</label>
+            <label>Contact Phone / WhatsApp *</label>
             <input
               type="tel"
               name="contact_phone"
@@ -291,86 +301,24 @@ export default function CreateProperty() {
             />
           </div>
 
-          {/* Photo Picker from Computer / Phone Gallery */}
           <div className="filter-field" style={{ gridColumn: '1 / -1' }}>
-            <label>Property Photos (Select up to 8 images from your device)</label>
-            <input
-              type="file"
-              accept="image/*"
-              multiple
-              onChange={handleFileChange}
-              style={{
-                padding: '12px',
-                border: '2px dashed #cbd5e1',
-                borderRadius: '10px',
-                background: '#f8fafc',
-                cursor: 'pointer',
-              }}
-            />
-
-            {previews.length > 0 && (
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fill, minmax(110px, 1fr))',
-                  gap: '10px',
-                  marginTop: '12px',
-                }}
-              >
-                {previews.map((item, idx) => (
-                  <div
-                    key={item.url}
-                    style={{
-                      position: 'relative',
-                      borderRadius: '8px',
-                      overflow: 'hidden',
-                      border: idx === 0 ? '2px solid #d9a441' : '1px solid #e2e8f0',
-                    }}
+            <label>Facilities & Features</label>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '4px' }}>
+              {FACILITY_OPTIONS.map((item) => {
+                const active = form.facilities.includes(item);
+                return (
+                  <button
+                    key={item}
+                    type="button"
+                    onClick={() => toggleFacility(item)}
+                    className={`facility-chip ${active ? 'active' : ''}`}
                   >
-                    <img
-                      src={item.url}
-                      alt={item.name}
-                      style={{ width: '100%', height: '90px', objectFit: 'cover', display: 'block' }}
-                    />
-                    {idx === 0 && (
-                      <span
-                        style={{
-                          position: 'absolute',
-                          bottom: '4px',
-                          left: '4px',
-                          background: '#142b46',
-                          color: '#fff',
-                          fontSize: '10px',
-                          padding: '2px 6px',
-                          borderRadius: '4px',
-                        }}
-                      >
-                        Cover
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveFile(idx)}
-                      style={{
-                        position: 'absolute',
-                        top: '4px',
-                        right: '4px',
-                        width: '22px',
-                        height: '22px',
-                        borderRadius: '50%',
-                        border: 'none',
-                        background: 'rgba(15, 23, 42, 0.75)',
-                        color: '#fff',
-                        cursor: 'pointer',
-                        fontSize: '12px',
-                      }}
-                    >
-                      ×
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
+                    {active ? '✓ ' : '+ '}
+                    {item}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <div className="filter-field" style={{ gridColumn: '1 / -1' }}>
@@ -380,26 +328,44 @@ export default function CreateProperty() {
               rows={3}
               value={form.description}
               onChange={handleChange}
-              placeholder="Describe street width, corner status, utilities (electricity, gas, water), and nearby landmarks..."
-              style={{ padding: '10px', borderRadius: '8px', border: '1px solid #d8e0ea', background: '#f8fafc' }}
+              placeholder="Describe nearby landmarks, construction quality, road width, or payment terms..."
+              style={{
+                padding: '10px 12px',
+                borderRadius: '8px',
+                border: '1px solid #cbd5e1',
+                fontFamily: 'inherit',
+                fontSize: '13px',
+              }}
             />
           </div>
 
           <div className="filter-field" style={{ gridColumn: '1 / -1' }}>
-            <label>Facilities (Comma-separated)</label>
-            <input
-              type="text"
-              name="facilitiesText"
-              value={form.facilitiesText}
-              onChange={handleChange}
-              placeholder="Electricity, Gas, Water Supply, Corner Plot, Main Boulevard"
-            />
+            <label>Property Photos (Select up to 8 images from your device)</label>
+            <input type="file" accept="image/*" multiple onChange={handleFileChange} />
+            {previews.length > 0 && (
+              <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginTop: '10px' }}>
+                {previews.map((src, idx) => (
+                  <img
+                    key={idx}
+                    src={src}
+                    alt={`Preview ${idx + 1}`}
+                    style={{
+                      width: '84px',
+                      height: '68px',
+                      objectFit: 'cover',
+                      borderRadius: '8px',
+                      border: idx === 0 ? '2px solid #e1b65e' : '1px solid #cbd5e1',
+                    }}
+                  />
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
         <div className="filter-actions">
           <button type="submit" className="search-submit-btn" disabled={submitting}>
-            {submitting ? 'Uploading Photos & Publishing...' : 'Publish Property Post'}
+            {submitting ? 'Publishing Post...' : 'Publish Property Post'}
           </button>
         </div>
       </form>

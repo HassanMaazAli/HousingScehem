@@ -1,96 +1,164 @@
-import { useEffect, useState, useCallback } from 'react';
-import { useOutletContext } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { useLocation, useOutletContext } from 'react-router-dom';
 import { api } from '../../../lib/api';
-import { getSavedLocation, saveLocation } from '../services/locationService';
-import LocationSelector from '../components/LocationSelector';
+import LocationBar from '../components/LocationBar';
+import LocationPickerMap from '../components/LocationPickerMap';
 import PropertyCard from '../components/PropertyCard';
-import '../styles/buyer-home.css';
+import { detectBrowserLocation, getSavedLocation, saveLocation } from '../services/locationService';
 
 export default function BuyerHome() {
-  const { user, setMode } = useOutletContext();
+  const { user } = useOutletContext();
+  const routeLocation = useLocation();
+  const isNearMePage = routeLocation.pathname.endsWith('/nearby');
 
-  const [location, setLocation] = useState(getSavedLocation);
-  const [radiusKm, setRadiusKm] = useState(500);
+  const [userLoc, setUserLoc] = useState(() => getSavedLocation());
+  const [nearMeRadiusKm, setNearMeRadiusKm] = useState(0.1); // 0.1 km = 100 meters
+  const [showMapPicker, setShowMapPicker] = useState(false);
+
   const [purpose, setPurpose] = useState('');
   const [properties, setProperties] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const loadFeed = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const data = await api.getPropertyFeed({
-        lat: location?.lat,
-        lng: location?.lng,
-        city: location?.city,
-        radiusKm,
-        purpose,
+  // When opening "Near Me", automatically lock onto current GPS coordinates
+  useEffect(() => {
+    if (!isNearMePage) return;
+    detectBrowserLocation()
+      .then((gps) => {
+        const current = {
+          name: 'My Current GPS Location',
+          city: userLoc.city || 'Kamra',
+          lat: gps.lat,
+          lng: gps.lng,
+        };
+        setUserLoc(current);
+      })
+      .catch(() => {
+        // Fallback to saved coordinates if browser blocks GPS
       });
-      setProperties(data.properties || []);
-    } catch (err) {
-      setError(err.message || 'Could not load properties.');
-    } finally {
-      setLoading(false);
-    }
-  }, [location, radiusKm, purpose]);
+  }, [isNearMePage]);
 
   useEffect(() => {
-    loadFeed();
-  }, [loadFeed]);
+    let active = true;
+    setLoading(true);
+    setError('');
 
-  const handleLocationChange = (nextLoc) => {
-    setLocation(nextLoc);
-    saveLocation(nextLoc);
-  };
+    const params = {
+      lat: userLoc?.lat,
+      lng: userLoc?.lng,
+      city: userLoc?.city,
+      purpose,
+      radiusKm: isNearMePage ? nearMeRadiusKm : 500,
+      strictRadius: isNearMePage ? 'true' : 'false',
+    };
+
+    api.getPropertyFeed(params)
+      .then((data) => {
+        if (active) setProperties(data.properties || []);
+      })
+      .catch((err) => {
+        if (active) setError(err.message || 'Could not load feed.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [userLoc, purpose, isNearMePage, nearMeRadiusKm]);
 
   const handleToggleSave = async (propertyId) => {
-    setProperties((prev) =>
-      prev.map((p) => (p.id === propertyId ? { ...p, is_saved: !p.is_saved } : p))
-    );
     try {
-      await api.toggleFavoriteProperty(propertyId);
-    } catch {
-      loadFeed();
+      const res = await api.toggleFavorite(propertyId);
+      setProperties((prev) =>
+        prev.map((p) => (p.id === propertyId ? { ...p, is_saved: res.saved } : p))
+      );
+    } catch (err) {
+      console.error('Favorite toggle failed:', err.message);
     }
   };
 
   return (
     <div className="buyer-feed-container">
-      {/* Quick Seller Post Prompt Bar */}
-      <div className="create-post-prompt">
-        <div className="prompt-avatar">
-          {(user?.full_name || user?.email || 'U').charAt(0).toUpperCase()}
+      {isNearMePage ? (
+        <div className="location-banner">
+          <div>
+            <span className="location-label">LIVE GPS · NEAR ME RADAR</span>
+            <h2 className="location-title">
+              Properties within {nearMeRadiusKm < 1 ? `${nearMeRadiusKm * 1000} meters` : `${nearMeRadiusKm} km`} of you
+            </h2>
+            <small style={{ color: '#64748b' }}>
+              Current Coordinates: {Number(userLoc.lat).toFixed(5)}, {Number(userLoc.lng).toFixed(5)}
+            </small>
+          </div>
+
+          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+            {[
+              { label: '100 m', km: 0.1 },
+              { label: '500 m', km: 0.5 },
+              { label: '2 km', km: 2 },
+              { label: '10 km', km: 10 },
+            ].map((opt) => (
+              <button
+                key={opt.label}
+                type="button"
+                className={`feed-tab ${nearMeRadiusKm === opt.km ? 'active' : ''}`}
+                onClick={() => setNearMeRadiusKm(opt.km)}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
         </div>
-        <button
-          type="button"
-          className="prompt-input-btn"
-          onClick={() => {
-            localStorage.setItem('user_market_mode', 'seller');
-            setMode('seller');
-            window.location.href = '/dashboard/seller/create';
-          }}
-        >
-          Have a house, plot, or shop to sell or rent out? Create a property post...
-        </button>
-      </div>
+      ) : (
+        <>
+          <LocationBar
+            location={userLoc}
+            onLocationChange={(next) => {
+              saveLocation(next);
+              setUserLoc(next);
+            }}
+          />
 
-      {/* Location & Radius Bar */}
-      <LocationSelector
-        location={location}
-        onLocationChange={handleLocationChange}
-        radiusKm={radiusKm}
-        onRadiusChange={setRadiusKm}
-      />
+          <div style={{ marginBottom: '12px' }}>
+            <button
+              type="button"
+              className="gps-detect-btn"
+              onClick={() => setShowMapPicker((prev) => !prev)}
+            >
+              {showMapPicker ? 'Hide Target Map Picker' : '🗺️ Choose Target Area on Map (e.g. Attock, Air Uni Kamra)'}
+            </button>
 
-      {/* Feed Purpose Tabs */}
+            {showMapPicker && (
+              <div style={{ marginTop: '10px' }}>
+                <LocationPickerMap
+                  latitude={userLoc.lat}
+                  longitude={userLoc.lng}
+                  onSelectLocation={(picked) => {
+                    const next = {
+                      name: picked.label || picked.area || picked.city || 'Pinned Location',
+                      city: picked.city || userLoc.city,
+                      lat: picked.lat,
+                      lng: picked.lng,
+                    };
+                    saveLocation(next);
+                    setUserLoc(next);
+                  }}
+                />
+              </div>
+            )}
+          </div>
+        </>
+      )}
+
       <div className="feed-tabs">
         <button
           type="button"
           className={`feed-tab ${purpose === '' ? 'active' : ''}`}
           onClick={() => setPurpose('')}
         >
-          All Listings
+          All Posts
         </button>
         <button
           type="button"
@@ -111,11 +179,21 @@ export default function BuyerHome() {
       {error && <div className="dashboard-error">{error}</div>}
 
       {loading ? (
-        <div className="feed-empty-state">Loading nearby properties...</div>
+        <div className="feed-empty-state">
+          <p>Finding properties around {userLoc.name}...</p>
+        </div>
       ) : properties.length === 0 ? (
         <div className="feed-empty-state">
-          <h3>No properties found within {radiusKm} km</h3>
-          <p>Try expanding your search radius or switching to Seller mode to post the first listing in this area.</p>
+          <h3>
+            {isNearMePage
+              ? `No properties listed within ${nearMeRadiusKm < 1 ? `${nearMeRadiusKm * 1000} m` : `${nearMeRadiusKm} km`}`
+              : `No properties found near ${userLoc.name}`}
+          </h3>
+          <p>
+            {isNearMePage
+              ? 'Try expanding the Near Me radius above to 500 m or 2 km.'
+              : 'Try picking another city on the map or switch to Seller mode to post the first listing here.'}
+          </p>
         </div>
       ) : (
         <div className="feed-stream">
@@ -123,6 +201,7 @@ export default function BuyerHome() {
             <PropertyCard
               key={property.id}
               property={property}
+              currentUserId={user?.id}
               onToggleSave={handleToggleSave}
             />
           ))}

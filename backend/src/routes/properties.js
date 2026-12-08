@@ -35,7 +35,7 @@ const upload = multer({
 });
 
 // GET /api/properties/feed
-// Personalized discovery feed (defaults to 500 km radius around user's location)
+// Personalized discovery feed + strict "Near Me (100 m)" radius mode
 router.get('/feed', requireAuth, async (req, res) => {
   try {
     const supabase = createSupabase(req.accessToken);
@@ -44,6 +44,7 @@ router.get('/feed', requireAuth, async (req, res) => {
       lng,
       city,
       radiusKm = 500,
+      strictRadius = 'false',
       purpose,
       limit = 20,
       offset = 0,
@@ -52,6 +53,7 @@ router.get('/feed', requireAuth, async (req, res) => {
     const userLat = lat ? Number(lat) : null;
     const userLng = lng ? Number(lng) : null;
     const maxRadius = Number(radiusKm) || 500;
+    const isStrict = strictRadius === 'true';
 
     let query = supabase
       .from('properties')
@@ -61,24 +63,25 @@ router.get('/feed', requireAuth, async (req, res) => {
       `)
       .eq('status', 'active')
       .order('created_at', { ascending: false })
-      .limit(100);
+      .limit(60);
 
     if (purpose && ['sale', 'rent'].includes(purpose)) {
       query = query.eq('purpose', purpose);
     }
 
-    const { data: properties, error } = await query;
+    // Run properties query and user's favorites lookup in parallel
+    const [{ data: properties, error }, { data: favs }] = await Promise.all([
+      query,
+      supabase
+        .from('favorites')
+        .select('property_id')
+        .eq('user_id', req.user.id),
+    ]);
 
     if (error) {
       console.error('[GET /properties/feed]', error.message);
       return res.status(500).json({ message: 'Could not load property feed.' });
     }
-
-    // Fetch user's saved property IDs to mark is_saved on each card
-    const { data: favs } = await supabase
-      .from('favorites')
-      .select('property_id')
-      .eq('user_id', req.user.id);
 
     const savedSet = new Set((favs || []).map((f) => f.property_id));
 
@@ -91,17 +94,23 @@ router.get('/feed', requireAuth, async (req, res) => {
 
       return {
         ...prop,
-        distance_km: distanceKm !== null ? Math.round(distanceKm * 10) / 10 : null,
+        // Keep 3 decimal places so 0.05 km (50 m) and 0.1 km (100 m) are exact
+        distance_km: distanceKm !== null ? Math.round(distanceKm * 1000) / 1000 : null,
+        distance_meters: distanceKm !== null ? Math.round(distanceKm * 1000) : null,
         city_match: cityMatch,
         is_saved: savedSet.has(prop.id),
       };
     });
 
-    // Filter by 500 km radius when coordinates exist, keeping same-city or unpinned listings
     if (userLat !== null && userLng !== null) {
-      enriched = enriched.filter(
-        (p) => p.distance_km === null || p.distance_km <= maxRadius || p.city_match
-      );
+      enriched = enriched.filter((p) => {
+        if (isStrict) {
+          // Strict radius mode (e.g., Near Me within 100m = 0.1 km)
+          return p.distance_km !== null && p.distance_km <= maxRadius;
+        }
+        return p.distance_km === null || p.distance_km <= maxRadius || p.city_match;
+      });
+
       enriched.sort((a, b) => {
         if (a.distance_km !== null && b.distance_km !== null) {
           return a.distance_km - b.distance_km;
@@ -127,7 +136,7 @@ router.get('/feed', requireAuth, async (req, res) => {
 });
 
 // GET /api/properties/search
-// Smart search & filter (exact matches first, then close/nearby matches)
+// Returns exact filter matches + "close_matches" (everything matches except price budget or size)
 router.get('/search', requireAuth, async (req, res) => {
   try {
     const supabase = createSupabase(req.accessToken);
@@ -146,6 +155,7 @@ router.get('/search', requireAuth, async (req, res) => {
       radiusKm = 50,
     } = req.query;
 
+    // Apply hard non-price/non-size filters in SQL; evaluate price & size in JS so close matches still surface
     let query = supabase
       .from('properties')
       .select(`
@@ -153,79 +163,114 @@ router.get('/search', requireAuth, async (req, res) => {
         property_images (id, image_url, is_cover, display_order)
       `)
       .eq('status', 'active')
-      .order('created_at', { ascending: false });
+      .order('created_at', { ascending: false })
+      .limit(100);
 
     if (purpose) query = query.eq('purpose', purpose);
     if (property_type) query = query.eq('property_type', property_type);
-    if (min_price) query = query.gte('price', Number(min_price));
-    if (max_price) query = query.lte('price', Number(max_price));
     if (area_unit) query = query.eq('area_unit', area_unit);
 
-    const { data, error } = await query;
+    const [{ data, error }, { data: favs }] = await Promise.all([
+      query,
+      supabase
+        .from('favorites')
+        .select('property_id')
+        .eq('user_id', req.user.id),
+    ]);
 
     if (error) {
       console.error('[GET /properties/search]', error.message);
       return res.status(500).json({ message: 'Search failed.' });
     }
 
-    const { data: favs } = await supabase
-      .from('favorites')
-      .select('property_id')
-      .eq('user_id', req.user.id);
     const savedSet = new Set((favs || []).map((f) => f.property_id));
 
     const userLat = lat ? Number(lat) : null;
     const userLng = lng ? Number(lng) : null;
     const maxRadius = Number(radiusKm) || 50;
     const targetSize = area_size ? Number(area_size) : null;
+    const minP = min_price ? Number(min_price) : null;
+    const maxP = max_price ? Number(max_price) : null;
 
-    const scored = (data || [])
-      .map((prop) => {
-        let score = 0;
-        const distanceKm = haversineKm(userLat, userLng, prop.latitude, prop.longitude);
+    const exactMatches = [];
+    const closeMatches = [];
 
-        if (city && prop.city?.toLowerCase().includes(String(city).toLowerCase())) {
-          score += 40;
-        }
-        if (area && prop.area?.toLowerCase().includes(String(area).toLowerCase())) {
-          score += 30;
-        }
-        if (
-          q &&
-          (prop.title?.toLowerCase().includes(String(q).toLowerCase()) ||
-            prop.society?.toLowerCase().includes(String(q).toLowerCase()) ||
-            prop.area?.toLowerCase().includes(String(q).toLowerCase()))
-        ) {
-          score += 25;
-        }
-        if (targetSize && prop.area_size) {
-          const diffRatio = Math.abs(prop.area_size - targetSize) / targetSize;
-          if (diffRatio === 0) score += 25;
-          else if (diffRatio <= 0.25) score += 15;
+    for (const prop of data || []) {
+      const distanceKm = haversineKm(userLat, userLng, prop.latitude, prop.longitude);
+      const roundedKm = distanceKm !== null ? Math.round(distanceKm * 1000) / 1000 : null;
+
+      // 1. Check location / text match
+      if (userLat !== null && userLng !== null && roundedKm !== null) {
+        if (roundedKm > maxRadius) continue;
+      } else if (city) {
+        const c = String(city).toLowerCase();
+        const matchesCity =
+          prop.city?.toLowerCase().includes(c) || prop.area?.toLowerCase().includes(c);
+        if (!matchesCity) continue;
+      }
+
+      if (area && !prop.area?.toLowerCase().includes(String(area).toLowerCase())) {
+        continue;
+      }
+
+      if (q) {
+        const term = String(q).toLowerCase();
+        const textHit =
+          prop.title?.toLowerCase().includes(term) ||
+          prop.society?.toLowerCase().includes(term) ||
+          prop.area?.toLowerCase().includes(term) ||
+          prop.city?.toLowerCase().includes(term);
+        if (!textHit) continue;
+      }
+
+      // 2. Score match quality
+      let score = 0;
+      if (city && prop.city?.toLowerCase().includes(String(city).toLowerCase())) score += 40;
+      if (area && prop.area?.toLowerCase().includes(String(area).toLowerCase())) score += 30;
+      if (targetSize && prop.area_size === targetSize) score += 25;
+
+      // 3. Check area size (25% tolerance) & price budget — surface mismatches in closeMatches instead of hiding them
+      const sizeMismatch =
+        targetSize && prop.area_size
+          ? Math.abs(prop.area_size - targetSize) / targetSize > 0.25
+          : false;
+
+      const propPrice = Number(prop.price);
+      const belowMin = minP !== null && propPrice < minP;
+      const aboveMax = maxP !== null && propPrice > maxP;
+
+      const enrichedProp = {
+        ...prop,
+        distance_km: roundedKm,
+        distance_meters: distanceKm !== null ? Math.round(distanceKm * 1000) : null,
+        match_score: score,
+        is_saved: savedSet.has(prop.id),
+      };
+
+      if (!belowMin && !aboveMax && !sizeMismatch) {
+        exactMatches.push(enrichedProp);
+      } else {
+        const reasons = [];
+        if (aboveMax) reasons.push(`PKR ${(propPrice - maxP).toLocaleString()} above max budget`);
+        if (belowMin) reasons.push(`PKR ${(minP - propPrice).toLocaleString()} below min budget`);
+        if (sizeMismatch) {
+          reasons.push(`Size is ${prop.area_size} ${prop.area_unit} (searched ${targetSize} ${area_unit || prop.area_unit})`);
         }
 
-        return {
-          ...prop,
-          distance_km: distanceKm !== null ? Math.round(distanceKm * 10) / 10 : null,
-          match_score: score,
-          is_saved: savedSet.has(prop.id),
-        };
-      })
-      .filter((prop) => {
-        if (userLat !== null && userLng !== null && prop.distance_km !== null) {
-          return prop.distance_km <= maxRadius;
-        }
-        if (city) {
-          return (
-            prop.city?.toLowerCase().includes(String(city).toLowerCase()) ||
-            prop.area?.toLowerCase().includes(String(city).toLowerCase())
-          );
-        }
-        return true;
-      })
-      .sort((a, b) => b.match_score - a.match_score);
+        closeMatches.push({
+          ...enrichedProp,
+          mismatch_reason: reasons.join(' · '),
+        });
+      }
+    }
 
-    return res.json({ properties: scored });
+    exactMatches.sort((a, b) => b.match_score - a.match_score);
+    closeMatches.sort((a, b) => Number(a.price) - Number(b.price));
+
+    return res.json({
+      properties: exactMatches,
+      close_matches: closeMatches,
+    });
   } catch (err) {
     console.error('[GET /properties/search]', err?.message || err);
     return res.status(500).json({ message: 'Something went wrong during search.' });
@@ -261,6 +306,66 @@ router.get('/saved', requireAuth, async (req, res) => {
     return res.json({ properties });
   } catch (err) {
     return res.status(500).json({ message: 'Failed to load saved properties.' });
+  }
+});
+
+// GET /api/properties/my-listings
+// Fetch all properties posted by the logged-in user (Seller / Landlord mode)
+router.get('/my-listings', requireAuth, async (req, res) => {
+  try {
+    const supabase = createSupabase(req.accessToken);
+    const { data, error } = await supabase
+      .from('properties')
+      .select(`
+        *,
+        property_images (id, image_url, is_cover, display_order)
+      `)
+      .eq('owner_id', req.user.id)
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      console.error('[GET /properties/my-listings]', error.message);
+      return res.status(500).json({ message: 'Could not load your listings.' });
+    }
+
+    return res.json({ properties: data || [] });
+  } catch (err) {
+    return res.status(500).json({ message: 'Failed to load your listings.' });
+  }
+});
+
+// GET /api/properties/inquiries
+// Fetch inquiries received as a seller and inquiries sent as a buyer
+router.get('/inquiries', requireAuth, async (req, res) => {
+  try {
+    const supabase = createSupabase(req.accessToken);
+    const { data, error } = await supabase
+      .from('inquiries')
+      .select(`
+        id,
+        property_id,
+        sender_id,
+        receiver_id,
+        message,
+        phone,
+        status,
+        created_at,
+        properties (id, title, city, area, price, purpose)
+      `)
+      .or(`sender_id.eq.${req.user.id},receiver_id.eq.${req.user.id}`)
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      console.error('[GET /properties/inquiries]', error.message);
+      return res.status(500).json({ message: 'Could not load inquiries.' });
+    }
+
+    const received = (data || []).filter((i) => i.receiver_id === req.user.id);
+    const sent = (data || []).filter((i) => i.sender_id === req.user.id);
+
+    return res.json({ received, sent });
+  } catch (err) {
+    return res.status(500).json({ message: 'Failed to load inquiries.' });
   }
 });
 
@@ -340,6 +445,7 @@ router.post('/:id/favorite', requireAuth, async (req, res) => {
     return res.status(500).json({ message: 'Failed to toggle favorite.' });
   }
 });
+
 // PATCH /api/properties/:id/status
 // Mark a listing as active, sold, or rented
 router.patch('/:id/status', requireAuth, async (req, res) => {
@@ -390,65 +496,7 @@ router.delete('/:id', requireAuth, async (req, res) => {
     return res.status(500).json({ message: 'Failed to delete property.' });
   }
 });
-// GET /api/properties/my-listings
-// Fetch all properties posted by the logged-in user (Seller / Landlord mode)
-router.get('/my-listings', requireAuth, async (req, res) => {
-  try {
-    const supabase = createSupabase(req.accessToken);
-    const { data, error } = await supabase
-      .from('properties')
-      .select(`
-        *,
-        property_images (id, image_url, is_cover, display_order)
-      `)
-      .eq('owner_id', req.user.id)
-      .order('created_at', { ascending: false });
 
-    if (error) {
-      console.error('[GET /properties/my-listings]', error.message);
-      return res.status(500).json({ message: 'Could not load your listings.' });
-    }
-
-    return res.json({ properties: data || [] });
-  } catch (err) {
-    return res.status(500).json({ message: 'Failed to load your listings.' });
-  }
-});
-
-// GET /api/properties/inquiries
-// Fetch inquiries received as a seller and inquiries sent as a buyer
-router.get('/inquiries', requireAuth, async (req, res) => {
-  try {
-    const supabase = createSupabase(req.accessToken);
-    const { data, error } = await supabase
-      .from('inquiries')
-      .select(`
-        id,
-        property_id,
-        sender_id,
-        receiver_id,
-        message,
-        phone,
-        status,
-        created_at,
-        properties (id, title, city, area, price, purpose)
-      `)
-      .or(`sender_id.eq.${req.user.id},receiver_id.eq.${req.user.id}`)
-      .order('created_at', { ascending: false });
-
-    if (error) {
-      console.error('[GET /properties/inquiries]', error.message);
-      return res.status(500).json({ message: 'Could not load inquiries.' });
-    }
-
-    const received = (data || []).filter((i) => i.receiver_id === req.user.id);
-    const sent = (data || []).filter((i) => i.sender_id === req.user.id);
-
-    return res.json({ received, sent });
-  } catch (err) {
-    return res.status(500).json({ message: 'Failed to load inquiries.' });
-  }
-});
 // GET /api/properties/:id
 router.get('/:id', requireAuth, async (req, res) => {
   try {

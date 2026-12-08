@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Outlet, useNavigate } from 'react-router-dom';
+import { Outlet, useLocation, useNavigate } from 'react-router-dom';
+import '../styles/user.css';
 
 import Sidebar from '../components/Sidebar';
 import Navbar from '../components/Navbar';
@@ -11,9 +12,13 @@ import '../styles/user-layout.css';
 
 export default function UserLayout() {
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [user, setUser] = useState(null);
-  const [mode, setMode] = useState(() => localStorage.getItem('user_market_mode') || 'buyer');
+  const [mode, setMode] = useState(() => {
+    if (window.location.pathname.startsWith('/dashboard/seller')) return 'seller';
+    return localStorage.getItem('user_market_mode') || 'buyer';
+  });
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [logoutLoading, setLogoutLoading] = useState(false);
   const [error, setError] = useState('');
@@ -35,6 +40,31 @@ export default function UserLayout() {
       active = false;
     };
   }, [navigate]);
+
+  // Keep role mode and URL route strictly aligned at all times
+  useEffect(() => {
+    const path = location.pathname;
+
+    if (path.startsWith('/dashboard/seller')) {
+      if (mode !== 'seller') {
+        setMode('seller');
+        localStorage.setItem('user_market_mode', 'seller');
+      }
+      return;
+    }
+
+    // If user lands on /dashboard index while saved mode is 'seller', route them to Seller Studio
+    if (path === '/dashboard' && mode === 'seller') {
+      navigate('/dashboard/seller', { replace: true });
+      return;
+    }
+
+    // Any buyer-specific route (/dashboard/search, /nearby, /saved, etc.) ensures buyer mode
+    if (path !== '/dashboard/profile' && path !== '/dashboard/inquiries' && mode !== 'buyer') {
+      setMode('buyer');
+      localStorage.setItem('user_market_mode', 'buyer');
+    }
+  }, [location.pathname, mode, navigate]);
 
   const handleModeChange = (nextMode) => {
     if (nextMode === mode) return;
@@ -94,7 +124,7 @@ export default function UserLayout() {
             </div>
           )}
 
-          <Outlet context={{ user, mode, setMode }} />
+          <Outlet context={{ user, mode, setMode: handleModeChange }} />
         </main>
       </div>
     </div>
