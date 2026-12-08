@@ -1,27 +1,42 @@
 import { config } from '../config.js';
 import { createSupabaseAdmin } from '../supabase.js';
 
-// 1. Get all users
-export async function listAllUsers() {
+
+// 1. Get paginated users (default 10 per page)
+// 1. Get paginated users (default 10 per page) + global dashboard stats
+export async function listAllUsers({ page = 1, perPage = 10, search = '' } = {}) {
   const supabaseAdmin = createSupabaseAdmin();
 
-  const { data: authData, error } = await supabaseAdmin.auth.admin.listUsers();
+  const currentPage = Math.max(1, Number(page) || 1);
+  const limit = Math.min(Math.max(1, Number(perPage) || 10), 100);
+  const cleanSearch = String(search || '').trim().toLowerCase();
+
+  // Fetch full user list so stats and search work across all pages
+  const { data: allAuthData, error } = await supabaseAdmin.auth.admin.listUsers({
+    page: 1,
+    perPage: 1000,
+  });
+
   if (error) throw error;
 
-  const authUsers = authData?.users || [];
-  const userIds = authUsers.map((u) => u.id);
+  const allUsers = allAuthData?.users || [];
+  const totalAll = allUsers.length;
+  const verified = allUsers.filter((u) => Boolean(u.email_confirmed_at)).length;
+  const pending = totalAll - verified;
 
+  // Fetch profiles for all users so search also matches profile full_name & phone
+  const allIds = allUsers.map((u) => u.id);
   let profileMap = new Map();
-  if (userIds.length > 0) {
+  if (allIds.length > 0) {
     const { data: profiles } = await supabaseAdmin
       .from('profiles')
       .select('id, full_name, phone, city, area')
-      .in('id', userIds);
+      .in('id', allIds);
 
     profileMap = new Map((profiles || []).map((p) => [p.id, p]));
   }
 
-  return authUsers.map((u) => {
+  let formatted = allUsers.map((u) => {
     const profile = profileMap.get(u.id) || {};
     return {
       id: u.id,
@@ -33,8 +48,34 @@ export async function listAllUsers() {
       createdAt: u.created_at,
     };
   });
-}
 
+  // Apply search across all users if query is provided
+  if (cleanSearch) {
+    formatted = formatted.filter(
+      (u) =>
+        u.email?.toLowerCase().includes(cleanSearch) ||
+        u.fullName?.toLowerCase().includes(cleanSearch) ||
+        u.phone?.toLowerCase().includes(cleanSearch)
+    );
+  }
+
+  const filteredTotal = formatted.length;
+  const start = (currentPage - 1) * limit;
+  const paginatedUsers = formatted.slice(start, start + limit);
+
+  return {
+    users: paginatedUsers,
+    total: filteredTotal,
+    page: currentPage,
+    perPage: limit,
+    totalPages: Math.max(1, Math.ceil(filteredTotal / limit)),
+    stats: {
+      total: totalAll,
+      verified,
+      pending,
+    },
+  };
+}
 // 2. Add user & send Supabase invite email (or set password directly)
 export async function createUserByAdmin({ email, fullName, password, sendInvite = true }) {
   const supabaseAdmin = createSupabaseAdmin();

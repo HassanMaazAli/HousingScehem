@@ -6,10 +6,11 @@ import {
 import { checkName, checkEmail, checkNewPassword, firstError } from '../validation.js';
 import { sendError } from '../errors.js';
 
-export async function getUsers(_req, res) {
+export async function getUsers(req, res) {
   try {
-    const users = await listAllUsers();
-    return res.json({ users });
+    const { page = 1, perPage = 10, search = '' } = req.query;
+    const result = await listAllUsers({ page, perPage, search });
+    return res.json(result);
   } catch (err) {
     console.error('[ADMIN GET USERS]', err);
     return sendError(res, err);
