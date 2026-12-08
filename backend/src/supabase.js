@@ -1,7 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { config } from './config.js';
 
-// A fresh, stateless client per request.
+// Standard user-scoped client (respects RLS)
 export function createSupabase(accessToken = null) {
   const options = {
     auth: {
@@ -11,7 +11,6 @@ export function createSupabase(accessToken = null) {
     },
   };
 
-  // Pass the logged-in user's token so database RLS policies work.
   if (accessToken) {
     options.global = {
       headers: {
@@ -20,9 +19,20 @@ export function createSupabase(accessToken = null) {
     };
   }
 
-  return createClient(
-    config.supabaseUrl,
-    config.supabaseAnonKey,
-    options
-  );
+  return createClient(config.supabaseUrl, config.supabaseAnonKey, options);
+}
+
+// Privileged admin client (bypasses RLS, unlocks auth.admin.*)
+export function createSupabaseAdmin() {
+  if (!config.supabaseServiceRoleKey) {
+    throw new Error('SUPABASE_SERVICE_ROLE_KEY is missing in environment variables.');
+  }
+
+  return createClient(config.supabaseUrl, config.supabaseServiceRoleKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+    },
+  });
 }

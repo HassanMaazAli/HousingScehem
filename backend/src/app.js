@@ -6,6 +6,7 @@ import { config } from './config.js';
 import authRoutes from './routes/auth.js';
 import userRoutes from './routes/user.js';
 import propertyRoutes from './routes/properties.js';
+import adminRoutes from './routes/admin.js';
 
 const app = express();
 
@@ -15,7 +16,7 @@ app.use(helmet());
 
 app.use(
   cors({
-    origin: config.frontendUrl,
+    origin: [config.frontendUrl, process.env.ADMIN_FRONTEND_URL].filter(Boolean),
     credentials: true,
   })
 );
@@ -36,6 +37,7 @@ app.get('/api/health', (_req, res) => {
 app.use('/api/auth', authRoutes);
 app.use('/api/user', userRoutes);
 app.use('/api/properties', propertyRoutes);
+app.use('/api/admin', adminRoutes);
 
 // Unknown API route
 app.use('/api', (_req, res) => {
