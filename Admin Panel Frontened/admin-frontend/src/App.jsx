@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { useUsers } from './hooks/useUsers';
+import { useProperties } from './hooks/useProperties';
 import Sidebar from './components/layout/Sidebar';
 import Header from './components/layout/Header';
 import DashboardPage from './pages/DashboardPage';
 import UsersPage from './pages/UsersPage';
+import PropertiesPage from './pages/PropertiesPage';
 import Toast from './components/common/Toast';
 
 export default function App() {
@@ -27,6 +29,26 @@ export default function App() {
     deleteUser,
   } = useUsers();
 
+  const {
+    properties,
+    page: propPage,
+    perPage: propPerPage,
+    total: propTotal,
+    totalPages: propTotalPages,
+    stats: propStats,
+    loading: propLoading,
+    error: propError,
+    purpose: propPurpose,
+    status: propStatus,
+    setSearch: setPropSearch,
+    setPurpose: setPropPurpose,
+    setStatus: setPropStatus,
+    refreshProperties,
+    nextPage: nextPropPage,
+    prevPage: prevPropPage,
+    deleteProperty,
+  } = useProperties();
+
   const notify = (message, type = 'success') => setToast({ message, type });
 
   const handleNavigate = (targetPage) => {
@@ -36,18 +58,29 @@ export default function App() {
     setActivePage(targetPage);
   };
 
+  const pageTitles = {
+    dashboard: 'Admin Dashboard',
+    users: 'User Management',
+    properties: 'Property Management',
+  };
+
+  const handleRefresh = () => {
+    if (activePage === 'properties') {
+      refreshProperties();
+    } else {
+      refreshUsers();
+    }
+  };
+
   return (
     <div className="flex min-h-screen bg-gray-100">
       <Sidebar activePage={activePage} onNavigate={handleNavigate} />
 
       <div className="flex-1 flex flex-col">
-        <Header
-          title={activePage === 'dashboard' ? 'Admin Dashboard' : 'User Management'}
-          onRefresh={refreshUsers}
-        />
+        <Header title={pageTitles[activePage]} onRefresh={handleRefresh} />
 
         <main className="flex-1">
-          {activePage === 'dashboard' ? (
+          {activePage === 'dashboard' && (
             <DashboardPage
               users={users}
               stats={stats}
@@ -55,7 +88,9 @@ export default function App() {
               error={error}
               onNavigateUsers={() => handleNavigate('users')}
             />
-          ) : (
+          )}
+
+          {activePage === 'users' && (
             <UsersPage
               users={users}
               page={page}
@@ -69,6 +104,28 @@ export default function App() {
               onPrevPage={prevPage}
               onAddUser={addUser}
               onDeleteUser={deleteUser}
+              onNotify={notify}
+            />
+          )}
+
+          {activePage === 'properties' && (
+            <PropertiesPage
+              properties={properties}
+              page={propPage}
+              perPage={propPerPage}
+              total={propTotal}
+              totalPages={propTotalPages}
+              stats={propStats}
+              loading={propLoading}
+              error={propError}
+              purpose={propPurpose}
+              status={propStatus}
+              onSearchChange={setPropSearch}
+              onPurposeChange={setPropPurpose}
+              onStatusChange={setPropStatus}
+              onNextPage={nextPropPage}
+              onPrevPage={prevPropPage}
+              onDeleteProperty={deleteProperty}
               onNotify={notify}
             />
           )}

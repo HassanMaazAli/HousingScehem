@@ -2,6 +2,7 @@ export default function Sidebar({ activePage, onNavigate }) {
   const navItems = [
     { id: 'dashboard', label: 'Dashboard' },
     { id: 'users', label: 'Users' },
+    { id: 'properties', label: 'Properties' },
   ];
 
   return (
