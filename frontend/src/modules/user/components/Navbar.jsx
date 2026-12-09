@@ -1,5 +1,5 @@
 import ModeSwitcher from './ModeSwitcher';
-import NotificationBell from './NotificationBell';
+
 import UserMenu from './UserMenu';
 
 export default function Navbar({
@@ -35,7 +35,7 @@ export default function Navbar({
       <div className="navbar-right">
         <ModeSwitcher mode={mode} onChange={onModeChange} />
 
-        <NotificationBell />
+   
 
         <UserMenu
           user={user}

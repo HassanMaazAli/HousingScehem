@@ -77,6 +77,7 @@ function buildQuery(params = {}) {
 
 export const api = {
   // Auth
+// Auth
   signup: (payload) => request('/auth/signup', { method: 'POST', body: payload }),
   login: (payload) => request('/auth/login', { method: 'POST', body: payload }),
   logout: () => {
@@ -87,10 +88,9 @@ export const api = {
   forgotPassword: (payload) => request('/auth/forgot-password', { method: 'POST', body: payload }),
   resetPassword: (payload) => request('/auth/reset-password', { method: 'POST', body: payload }),
 
-  // User Profile & Legacy Plots
+  // User Profile
   getProfile: () => request('/user/profile'),
   updateProfile: (payload) => request('/user/profile', { method: 'PATCH', body: payload }),
-  getPlots: () => request('/user/plots'),
 
   // Seller / Landlord Listings & Inquiries
   getMyListings: () => request('/properties/my-listings'),

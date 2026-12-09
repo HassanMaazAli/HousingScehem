@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useLocation, useOutletContext } from 'react-router-dom';
 import { api } from '../../../lib/api';
 import LocationBar from '../components/LocationBar';
@@ -6,8 +6,10 @@ import LocationPickerMap from '../components/LocationPickerMap';
 import PropertyCard from '../components/PropertyCard';
 import { detectBrowserLocation, getSavedLocation, saveLocation } from '../services/locationService';
 
+const PAGE_SIZE = 20;
+
 export default function BuyerHome() {
-  const { user } = useOutletContext();
+  const { user } = useOutletContext() || {};
   const routeLocation = useLocation();
   const isNearMePage = routeLocation.pathname.endsWith('/nearby');
 
@@ -17,7 +19,10 @@ export default function BuyerHome() {
 
   const [purpose, setPurpose] = useState('');
   const [properties, setProperties] = useState([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState('');
 
   // When opening "Near Me", automatically lock onto current GPS coordinates
@@ -38,10 +43,13 @@ export default function BuyerHome() {
       });
   }, [isNearMePage]);
 
+  // Initial page load (first 20 posts) whenever filters or location change
   useEffect(() => {
     let active = true;
     setLoading(true);
     setError('');
+    setProperties([]);
+    setHasMore(false);
 
     const params = {
       lat: userLoc?.lat,
@@ -50,11 +58,18 @@ export default function BuyerHome() {
       purpose,
       radiusKm: isNearMePage ? nearMeRadiusKm : 500,
       strictRadius: isNearMePage ? 'true' : 'false',
+      limit: PAGE_SIZE,
+      offset: 0,
     };
 
     api.getPropertyFeed(params)
       .then((data) => {
-        if (active) setProperties(data.properties || []);
+        if (!active) return;
+        const items = data.properties || [];
+        const total = typeof data.total === 'number' ? data.total : items.length;
+        setProperties(items);
+        setTotalCount(total);
+        setHasMore(Boolean(data.has_more ?? items.length < total));
       })
       .catch((err) => {
         if (active) setError(err.message || 'Could not load feed.');
@@ -68,7 +83,43 @@ export default function BuyerHome() {
     };
   }, [userLoc, purpose, isNearMePage, nearMeRadiusKm]);
 
-  const handleToggleSave = async (propertyId) => {
+  // Load next 20 posts when user clicks "Show More" at the bottom
+  const handleShowMore = useCallback(async () => {
+    if (loadingMore || !hasMore) return;
+    setLoadingMore(true);
+    setError('');
+
+    try {
+      const nextOffset = properties.length;
+      const data = await api.getPropertyFeed({
+        lat: userLoc?.lat,
+        lng: userLoc?.lng,
+        city: userLoc?.city,
+        purpose,
+        radiusKm: isNearMePage ? nearMeRadiusKm : 500,
+        strictRadius: isNearMePage ? 'true' : 'false',
+        limit: PAGE_SIZE,
+        offset: nextOffset,
+      });
+
+      const nextItems = data.properties || [];
+      setProperties((prev) => {
+        const seen = new Set(prev.map((p) => p.id));
+        const uniqueNew = nextItems.filter((p) => !seen.has(p.id));
+        const merged = [...prev, ...uniqueNew];
+        const total = typeof data.total === 'number' ? data.total : merged.length;
+        setTotalCount(total);
+        setHasMore(Boolean(data.has_more ?? (nextItems.length === PAGE_SIZE && merged.length < total)));
+        return merged;
+      });
+    } catch (err) {
+      setError(err.message || 'Could not load more properties.');
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [loadingMore, hasMore, properties.length, userLoc, purpose, isNearMePage, nearMeRadiusKm]);
+
+  const handleToggleSave = useCallback(async (propertyId) => {
     try {
       const res = await api.toggleFavorite(propertyId);
       setProperties((prev) =>
@@ -77,7 +128,7 @@ export default function BuyerHome() {
     } catch (err) {
       console.error('Favorite toggle failed:', err.message);
     }
-  };
+  }, []);
 
   return (
     <div className="buyer-feed-container">
@@ -196,16 +247,45 @@ export default function BuyerHome() {
           </p>
         </div>
       ) : (
-        <div className="feed-stream">
-          {properties.map((property) => (
-            <PropertyCard
-              key={property.id}
-              property={property}
-              currentUserId={user?.id}
-              onToggleSave={handleToggleSave}
-            />
-          ))}
-        </div>
+        <>
+          <div className="feed-stream">
+            {properties.map((property) => (
+              <PropertyCard
+                key={property.id}
+                property={property}
+                currentUserId={user?.id}
+                onToggleSave={handleToggleSave}
+              />
+            ))}
+          </div>
+
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: '8px',
+              marginTop: '24px',
+              paddingBottom: '20px',
+            }}
+          >
+            <small style={{ color: '#64748b' }}>
+              Showing {properties.length} of {totalCount || properties.length} properties
+            </small>
+
+            {hasMore && (
+              <button
+                type="button"
+                className="search-submit-btn"
+                onClick={handleShowMore}
+                disabled={loadingMore}
+                style={{ minWidth: '180px' }}
+              >
+                {loadingMore ? 'Loading more...' : 'Show More'}
+              </button>
+            )}
+          </div>
+        </>
       )}
     </div>
   );

@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { Link } from 'react-router-dom';
 import '../styles/property-card.css';
 
@@ -17,7 +18,7 @@ function timeAgo(dateStr) {
   return `${Math.floor(diffSec / 86400)}d ago`;
 }
 
-export default function PropertyCard({ property, onToggleSave }) {
+function PropertyCard({ property, onToggleSave }) {
   const images = property.property_images || [];
   const cover =
     images.find((img) => img.is_cover)?.image_url ||
@@ -84,7 +85,12 @@ export default function PropertyCard({ property, onToggleSave }) {
 
       {cover ? (
         <Link to={`/dashboard/properties/${property.id}`} className="post-media">
-          <img src={cover} alt={property.title} loading="lazy" />
+          <img
+            src={cover}
+            alt={property.title}
+            loading="lazy"
+            decoding="async"
+          />
           {images.length > 1 && (
             <span className="photo-count-pill">+{images.length - 1} photos</span>
           )}
@@ -115,3 +121,5 @@ export default function PropertyCard({ property, onToggleSave }) {
     </article>
   );
 }
+
+export default memo(PropertyCard);

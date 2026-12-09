@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { useNavigate, useOutletContext } from 'react-router-dom';
 import { api } from '../../../lib/api';
 import LocationPickerMap from '../components/LocationPickerMap';
 
@@ -18,6 +18,13 @@ const FACILITY_OPTIONS = [
 
 export default function CreateProperty() {
   const navigate = useNavigate();
+  const { user } = useOutletContext() || {};
+
+  const defaultOwnerName =
+    user?.full_name ||
+    user?.fullName ||
+    user?.name ||
+    (user?.email ? user.email.split('@')[0] : '');
 
   const [form, setForm] = useState({
     title: '',
@@ -37,7 +44,7 @@ export default function CreateProperty() {
     bathrooms: 3,
     floors: 1,
     facilities: ['Electricity', 'Water Supply'],
-    contact_name: '',
+    contact_name: defaultOwnerName,
     contact_phone: '',
   });
 
@@ -45,6 +52,43 @@ export default function CreateProperty() {
   const [previews, setPreviews] = useState([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    const fetchProfile =
+      typeof api.getProfile === 'function'
+        ? api.getProfile()
+        : typeof api.me === 'function'
+        ? api.me()
+        : Promise.resolve(null);
+
+    fetchProfile
+      .then((data) => {
+        if (!active || !data) return;
+        const p = data.profile || data.user || data;
+        setForm((prev) => ({
+          ...prev,
+          contact_name: prev.contact_name || p.full_name || p.fullName || p.name || defaultOwnerName,
+          contact_phone: prev.contact_phone || p.phone || '',
+          city: p.city || prev.city,
+          area: p.area || prev.area,
+          latitude: p.latitude ?? prev.latitude,
+          longitude: p.longitude ?? prev.longitude,
+        }));
+      })
+      .catch(() => {
+        if (active && defaultOwnerName) {
+          setForm((prev) => ({
+            ...prev,
+            contact_name: prev.contact_name || defaultOwnerName,
+          }));
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [defaultOwnerName]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -82,6 +126,7 @@ export default function CreateProperty() {
 
       await api.createProperty({
         ...form,
+        contact_name: (form.contact_name || defaultOwnerName).trim(),
         price: Number(form.price),
         area_size: Number(form.area_size),
         latitude: Number(form.latitude),

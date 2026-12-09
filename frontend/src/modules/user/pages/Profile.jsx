@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { api } from '../../../lib/api';
 import {
-  PAKISTAN_CITIES,
   detectBrowserLocation,
+  reverseGeocodeLocation,
+  searchLocations,
   saveLocation,
 } from '../services/locationService';
 
@@ -14,10 +15,10 @@ export default function Profile() {
     full_name: '',
     phone: '',
     address: '',
-    city: 'Kamra',
+    city: '',
     area: '',
-    latitude: 33.7467,
-    longitude: 72.4008,
+    latitude: null,
+    longitude: null,
   });
 
   const [createdAt, setCreatedAt] = useState(null);
@@ -38,10 +39,10 @@ export default function Profile() {
           full_name: p.full_name || user?.full_name || '',
           phone: p.phone || '',
           address: p.address || '',
-          city: p.city || 'Kamra',
+          city: p.city || '',
           area: p.area || '',
-          latitude: p.latitude ?? 33.7467,
-          longitude: p.longitude ?? 72.4008,
+          latitude: p.latitude ?? null,
+          longitude: p.longitude ?? null,
         });
         setCreatedAt(p.created_at);
       })
@@ -65,19 +66,7 @@ export default function Profile() {
   const handleChange = (e) => {
     const { name, value } = e.target;
     setSuccess('');
-    setForm((prev) => {
-      const next = { ...prev, [name]: value };
-      if (name === 'city') {
-        const match = PAKISTAN_CITIES.find(
-          (c) => c.city.toLowerCase() === value.trim().toLowerCase()
-        );
-        if (match) {
-          next.latitude = match.lat;
-          next.longitude = match.lng;
-        }
-      }
-      return next;
-    });
+    setForm((prev) => ({ ...prev, [name]: value }));
   };
 
   const handleDetectGps = async () => {
@@ -86,8 +75,13 @@ export default function Profile() {
     setSuccess('');
     try {
       const gps = await detectBrowserLocation();
+      const placeName = await reverseGeocodeLocation(gps.lat, gps.lng);
+      const parts = placeName ? placeName.split(',').map((s) => s.trim()) : [];
+
       setForm((prev) => ({
         ...prev,
+        area: parts.length > 1 ? parts[0] : prev.area,
+        city: parts.length > 1 ? parts[1] : parts[0] || prev.city,
         latitude: gps.lat,
         longitude: gps.lng,
       }));
@@ -105,14 +99,31 @@ export default function Profile() {
     setSuccess('');
 
     try {
-      const res = await api.updateProfile(form);
+      let payload = { ...form };
+
+      // Resolve coordinates dynamically if city/area was typed manually
+      const query = [form.area, form.city].filter(Boolean).join(', ');
+      if (query) {
+        const matches = await searchLocations(query);
+        if (matches.length > 0) {
+          payload.latitude = matches[0].lat;
+          payload.longitude = matches[0].lng;
+        }
+      }
+
+      const res = await api.updateProfile(payload);
       const updated = res.profile;
+      setForm((prev) => ({
+        ...prev,
+        latitude: updated?.latitude ?? payload.latitude,
+        longitude: updated?.longitude ?? payload.longitude,
+      }));
 
       // Sync default location with Buyer feed storage
-      if (updated?.city) {
+      if (updated?.city || updated?.area) {
         saveLocation({
           name: updated.area ? `${updated.area}, ${updated.city}` : updated.city,
-          city: updated.city,
+          city: updated.city || updated.area,
           lat: updated.latitude,
           lng: updated.longitude,
         });
@@ -253,7 +264,7 @@ export default function Profile() {
               name="city"
               value={form.city}
               onChange={handleChange}
-              placeholder="e.g. Kamra, Islamabad"
+              placeholder="e.g. Kamra, Attock, Islamabad"
             />
           </div>
 
@@ -264,7 +275,7 @@ export default function Profile() {
               name="area"
               value={form.area}
               onChange={handleChange}
-              placeholder="e.g. Akbar Town"
+              placeholder="e.g. Air University, Akbar Town"
             />
           </div>
 
@@ -278,7 +289,9 @@ export default function Profile() {
             >
               {detecting
                 ? 'Detecting GPS...'
-                : `◎ Update GPS Coordinates (${Number(form.latitude).toFixed(3)}, ${Number(form.longitude).toFixed(3)})`}
+                : form.latitude != null && form.longitude != null
+                ? `◎ Update GPS Coordinates (${Number(form.latitude).toFixed(3)}, ${Number(form.longitude).toFixed(3)})`
+                : '◎ Detect My GPS Location'}
             </button>
           </div>
         </div>

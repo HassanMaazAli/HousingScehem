@@ -7,7 +7,7 @@ const buyerMenuItems = [
   { name: 'Search Properties', path: '/dashboard/search', icon: '⌕' },
   { name: 'Saved Properties', path: '/dashboard/saved', icon: '♡' },
   { name: 'My Inquiries', path: '/dashboard/inquiries', icon: '✉' },
-  { name: 'Legacy Plots', path: '/dashboard/plots', icon: '▦' },
+ 
   { name: 'My Profile', path: '/dashboard/profile', icon: '♙' },
 ];
 

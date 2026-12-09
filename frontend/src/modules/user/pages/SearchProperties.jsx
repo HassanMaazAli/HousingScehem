@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { api } from '../../../lib/api';
-import { PAKISTAN_CITIES, getSavedLocation } from '../services/locationService';
+import { getSavedLocation, searchLocations } from '../services/locationService';
 import PropertyCard from '../components/PropertyCard';
 import '../styles/property-search.css';
 
@@ -8,7 +8,7 @@ export default function SearchProperties() {
   const savedLoc = getSavedLocation();
 
   const [filters, setFilters] = useState({
-    city: savedLoc?.city || 'Kamra',
+    city: savedLoc?.city || '',
     area: '',
     purpose: 'sale',
     property_type: '',
@@ -34,15 +34,23 @@ export default function SearchProperties() {
     setLoading(true);
     setError('');
 
-    const cityObj = PAKISTAN_CITIES.find(
-      (c) => c.city.toLowerCase() === filters.city.trim().toLowerCase()
-    );
-
     try {
+      let lat = savedLoc?.lat;
+      let lng = savedLoc?.lng;
+
+      const locationQuery = [filters.area, filters.city].filter(Boolean).join(', ');
+      if (locationQuery) {
+        const matches = await searchLocations(locationQuery);
+        if (matches.length > 0) {
+          lat = matches[0].lat;
+          lng = matches[0].lng;
+        }
+      }
+
       const data = await api.searchProperties({
         ...filters,
-        lat: cityObj?.lat,
-        lng: cityObj?.lng,
+        lat,
+        lng,
       });
       setResults(data.properties || []);
       setSearched(true);
@@ -80,7 +88,7 @@ export default function SearchProperties() {
               name="city"
               value={filters.city}
               onChange={handleChange}
-              placeholder="e.g. Kamra, Islamabad, Lahore"
+              placeholder="e.g. Kamra, Attock, Islamabad"
             />
           </div>
 
@@ -91,7 +99,7 @@ export default function SearchProperties() {
               name="area"
               value={filters.area}
               onChange={handleChange}
-              placeholder="e.g. Akbar Town, F-10"
+              placeholder="e.g. Air University, Akbar Town, F-10"
             />
           </div>
 

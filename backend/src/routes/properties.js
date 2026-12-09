@@ -35,9 +35,10 @@ const upload = multer({
 });
 
 // GET /api/properties/feed
-// Personalized discovery feed + strict "Near Me (100 m)" radius mode
+// Paginated discovery feed (20 per page, supports >60 posts) + Near Me radius mode
 router.get('/feed', requireAuth, async (req, res) => {
   try {
+    res.set('Cache-Control', 'private, max-age=15, stale-while-revalidate=30');
     const supabase = createSupabase(req.accessToken);
     const {
       lat,
@@ -54,22 +55,29 @@ router.get('/feed', requireAuth, async (req, res) => {
     const userLng = lng ? Number(lng) : null;
     const maxRadius = Number(radiusKm) || 500;
     const isStrict = strictRadius === 'true';
+    const pageLimit = Math.min(Math.max(Number(limit) || 20, 1), 50);
+    const start = Math.max(Number(offset) || 0, 0);
+
+    // Fetch enough window to support pagination well past 60+ posts
+    const fetchWindow = Math.max(start + pageLimit + 40, 200);
 
     let query = supabase
       .from('properties')
-      .select(`
+      .select(
+        `
         *,
         property_images (id, image_url, is_cover, display_order)
-      `)
+      `,
+        { count: 'exact' }
+      )
       .eq('status', 'active')
       .order('created_at', { ascending: false })
-      .limit(60);
+      .range(0, fetchWindow - 1);
 
     if (purpose && ['sale', 'rent'].includes(purpose)) {
       query = query.eq('purpose', purpose);
     }
 
-    // Run properties query and user's favorites lookup in parallel
     const [{ data: properties, error }, { data: favs }] = await Promise.all([
       query,
       supabase
@@ -94,7 +102,6 @@ router.get('/feed', requireAuth, async (req, res) => {
 
       return {
         ...prop,
-        // Keep 3 decimal places so 0.05 km (50 m) and 0.1 km (100 m) are exact
         distance_km: distanceKm !== null ? Math.round(distanceKm * 1000) / 1000 : null,
         distance_meters: distanceKm !== null ? Math.round(distanceKm * 1000) : null,
         city_match: cityMatch,
@@ -105,7 +112,6 @@ router.get('/feed', requireAuth, async (req, res) => {
     if (userLat !== null && userLng !== null) {
       enriched = enriched.filter((p) => {
         if (isStrict) {
-          // Strict radius mode (e.g., Near Me within 100m = 0.1 km)
           return p.distance_km !== null && p.distance_km <= maxRadius;
         }
         return p.distance_km === null || p.distance_km <= maxRadius || p.city_match;
@@ -122,12 +128,15 @@ router.get('/feed', requireAuth, async (req, res) => {
       enriched.sort((a, b) => (a.city_match === b.city_match ? 0 : a.city_match ? -1 : 1));
     }
 
-    const start = Number(offset) || 0;
-    const end = start + (Number(limit) || 20);
+    const end = start + pageLimit;
+    const pageItems = enriched.slice(start, end);
 
     return res.json({
-      properties: enriched.slice(start, end),
+      properties: pageItems,
       total: enriched.length,
+      offset: start,
+      limit: pageLimit,
+      has_more: end < enriched.length,
     });
   } catch (err) {
     console.error('[GET /properties/feed]', err?.message || err);
@@ -136,9 +145,9 @@ router.get('/feed', requireAuth, async (req, res) => {
 });
 
 // GET /api/properties/search
-// Returns exact filter matches + "close_matches" (everything matches except price budget or size)
 router.get('/search', requireAuth, async (req, res) => {
   try {
+    res.set('Cache-Control', 'private, max-age=15, stale-while-revalidate=30');
     const supabase = createSupabase(req.accessToken);
     const {
       q,
@@ -155,7 +164,6 @@ router.get('/search', requireAuth, async (req, res) => {
       radiusKm = 50,
     } = req.query;
 
-    // Apply hard non-price/non-size filters in SQL; evaluate price & size in JS so close matches still surface
     let query = supabase
       .from('properties')
       .select(`
@@ -164,7 +172,7 @@ router.get('/search', requireAuth, async (req, res) => {
       `)
       .eq('status', 'active')
       .order('created_at', { ascending: false })
-      .limit(100);
+      .limit(200);
 
     if (purpose) query = query.eq('purpose', purpose);
     if (property_type) query = query.eq('property_type', property_type);
@@ -199,7 +207,6 @@ router.get('/search', requireAuth, async (req, res) => {
       const distanceKm = haversineKm(userLat, userLng, prop.latitude, prop.longitude);
       const roundedKm = distanceKm !== null ? Math.round(distanceKm * 1000) / 1000 : null;
 
-      // 1. Check location / text match
       if (userLat !== null && userLng !== null && roundedKm !== null) {
         if (roundedKm > maxRadius) continue;
       } else if (city) {
@@ -223,13 +230,11 @@ router.get('/search', requireAuth, async (req, res) => {
         if (!textHit) continue;
       }
 
-      // 2. Score match quality
       let score = 0;
       if (city && prop.city?.toLowerCase().includes(String(city).toLowerCase())) score += 40;
       if (area && prop.area?.toLowerCase().includes(String(area).toLowerCase())) score += 30;
       if (targetSize && prop.area_size === targetSize) score += 25;
 
-      // 3. Check area size (25% tolerance) & price budget — surface mismatches in closeMatches instead of hiding them
       const sizeMismatch =
         targetSize && prop.area_size
           ? Math.abs(prop.area_size - targetSize) / targetSize > 0.25
@@ -280,6 +285,7 @@ router.get('/search', requireAuth, async (req, res) => {
 // GET /api/properties/saved
 router.get('/saved', requireAuth, async (req, res) => {
   try {
+    res.set('Cache-Control', 'private, max-age=15, stale-while-revalidate=30');
     const supabase = createSupabase(req.accessToken);
     const { data, error } = await supabase
       .from('favorites')
@@ -310,9 +316,10 @@ router.get('/saved', requireAuth, async (req, res) => {
 });
 
 // GET /api/properties/my-listings
-// Fetch all properties posted by the logged-in user (Seller / Landlord mode)
+// Strict multi-tenant isolation: ONLY returns properties owned by req.user.id
 router.get('/my-listings', requireAuth, async (req, res) => {
   try {
+    res.set('Cache-Control', 'no-store');
     const supabase = createSupabase(req.accessToken);
     const { data, error } = await supabase
       .from('properties')
@@ -328,14 +335,15 @@ router.get('/my-listings', requireAuth, async (req, res) => {
       return res.status(500).json({ message: 'Could not load your listings.' });
     }
 
-    return res.json({ properties: data || [] });
+    const ownProperties = (data || []).filter((p) => p.owner_id === req.user.id);
+
+    return res.json({ properties: ownProperties });
   } catch (err) {
     return res.status(500).json({ message: 'Failed to load your listings.' });
   }
 });
 
 // GET /api/properties/inquiries
-// Fetch inquiries received as a seller and inquiries sent as a buyer
 router.get('/inquiries', requireAuth, async (req, res) => {
   try {
     const supabase = createSupabase(req.accessToken);
@@ -370,7 +378,6 @@ router.get('/inquiries', requireAuth, async (req, res) => {
 });
 
 // POST /api/properties/upload-images
-// Upload photos from device directly to Supabase Storage ('property-images' bucket)
 router.post('/upload-images', requireAuth, upload.array('images', 8), async (req, res) => {
   try {
     if (!req.files || req.files.length === 0) {
@@ -447,7 +454,6 @@ router.post('/:id/favorite', requireAuth, async (req, res) => {
 });
 
 // PATCH /api/properties/:id/status
-// Mark a listing as active, sold, or rented
 router.patch('/:id/status', requireAuth, async (req, res) => {
   try {
     const supabase = createSupabase(req.accessToken);
@@ -476,7 +482,6 @@ router.patch('/:id/status', requireAuth, async (req, res) => {
 });
 
 // DELETE /api/properties/:id
-// Delete a listing owned by the user
 router.delete('/:id', requireAuth, async (req, res) => {
   try {
     const supabase = createSupabase(req.accessToken);
@@ -500,6 +505,7 @@ router.delete('/:id', requireAuth, async (req, res) => {
 // GET /api/properties/:id
 router.get('/:id', requireAuth, async (req, res) => {
   try {
+    res.set('Cache-Control', 'private, max-age=20, stale-while-revalidate=40');
     const supabase = createSupabase(req.accessToken);
     const { data, error } = await supabase
       .from('properties')
@@ -552,6 +558,25 @@ router.post('/', requireAuth, async (req, res) => {
       return res.status(400).json({ message: 'Please fill in all required property fields.' });
     }
 
+    let resolvedContactName =
+      contact_name && String(contact_name).trim() && String(contact_name).trim().toLowerCase() !== 'property owner'
+        ? String(contact_name).trim()
+        : null;
+
+    if (!resolvedContactName) {
+      const { data: profile } = await supabase
+        .from('profiles')
+        .select('full_name')
+        .eq('id', req.user.id)
+        .maybeSingle();
+
+      resolvedContactName =
+        profile?.full_name ||
+        req.user.user_metadata?.full_name ||
+        req.user.user_metadata?.name ||
+        (req.user.email ? req.user.email.split('@')[0] : 'Property Owner');
+    }
+
     const { data: property, error } = await supabase
       .from('properties')
       .insert({
@@ -573,7 +598,7 @@ router.post('/', requireAuth, async (req, res) => {
         bathrooms: Number(bathrooms) || 0,
         floors: Number(floors) || 1,
         facilities: Array.isArray(facilities) ? facilities : [],
-        contact_name: contact_name ? String(contact_name).trim() : null,
+        contact_name: resolvedContactName,
         contact_phone: String(contact_phone).trim(),
       })
       .select()
