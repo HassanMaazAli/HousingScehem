@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { useUsers } from './hooks/useUsers';
 import { useProperties } from './hooks/useProperties';
+import { useInquiries } from './hooks/useInquiries';
 import Sidebar from './components/layout/Sidebar';
 import Header from './components/layout/Header';
 import DashboardPage from './pages/DashboardPage';
 import UsersPage from './pages/UsersPage';
 import PropertiesPage from './pages/PropertiesPage';
+import InquiriesPage from './pages/InquiriesPage';
 import Toast from './components/common/Toast';
 
 export default function App() {
@@ -49,6 +51,25 @@ export default function App() {
     deleteProperty,
   } = useProperties();
 
+  const {
+    inquiries,
+    page: inqPage,
+    perPage: inqPerPage,
+    total: inqTotal,
+    totalPages: inqTotalPages,
+    stats: inqStats,
+    loading: inqLoading,
+    error: inqError,
+    status: inqStatus,
+    setSearch: setInqSearch,
+    setStatus: setInqStatus,
+    refreshInquiries,
+    nextPage: nextInqPage,
+    prevPage: prevInqPage,
+    updateInquiryStatus,
+    deleteInquiry,
+  } = useInquiries();
+
   const notify = (message, type = 'success') => setToast({ message, type });
 
   const handleNavigate = (targetPage) => {
@@ -62,11 +83,14 @@ export default function App() {
     dashboard: 'Admin Dashboard',
     users: 'User Management',
     properties: 'Property Management',
+    inquiries: 'Inquiries & Leads',
   };
 
   const handleRefresh = () => {
     if (activePage === 'properties') {
       refreshProperties();
+    } else if (activePage === 'inquiries') {
+      refreshInquiries();
     } else {
       refreshUsers();
     }
@@ -126,6 +150,27 @@ export default function App() {
               onNextPage={nextPropPage}
               onPrevPage={prevPropPage}
               onDeleteProperty={deleteProperty}
+              onNotify={notify}
+            />
+          )}
+
+          {activePage === 'inquiries' && (
+            <InquiriesPage
+              inquiries={inquiries}
+              page={inqPage}
+              perPage={inqPerPage}
+              total={inqTotal}
+              totalPages={inqTotalPages}
+              stats={inqStats}
+              loading={inqLoading}
+              error={inqError}
+              status={inqStatus}
+              onSearchChange={setInqSearch}
+              onStatusFilterChange={setInqStatus}
+              onNextPage={nextInqPage}
+              onPrevPage={prevInqPage}
+              onUpdateStatus={updateInquiryStatus}
+              onDeleteInquiry={deleteInquiry}
               onNotify={notify}
             />
           )}
