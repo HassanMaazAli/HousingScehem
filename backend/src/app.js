@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
+import dns from 'dns/promises';
 import { config } from './config.js';
 import authRoutes from './routes/auth.js';
 import userRoutes from './routes/user.js';
@@ -24,13 +25,24 @@ app.use(
 app.use(express.json({ limit: '2mb' }));
 app.use(cookieParser());
 
-// Health check
-app.get('/api/health', (_req, res) => {
-  res.json({
-    status: 'ok',
-    service: 'housing-scheme-backend',
-    time: new Date().toISOString(),
-  });
+// Health & internet connectivity check
+app.get('/api/health', async (_req, res) => {
+  try {
+    await dns.lookup('supabase.co');
+    return res.json({
+      online: true,
+      status: 'ok',
+      service: 'housing-scheme-backend',
+      time: new Date().toISOString(),
+    });
+  } catch {
+    return res.status(503).json({
+      online: false,
+      status: 'offline',
+      message: 'No internet connection. Please connect to Wi-Fi.',
+      time: new Date().toISOString(),
+    });
+  }
 });
 
 // API routes

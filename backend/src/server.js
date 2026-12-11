@@ -1,3 +1,4 @@
+import dns from 'dns/promises';
 import { config, isConfigured } from './config.js';
 import app from './app.js';
 
@@ -8,6 +9,15 @@ if (!isConfigured) {
   );
   process.exit(1);
 }
+
+app.get('/api/health', async (_req, res) => {
+  try {
+    await dns.lookup('supabase.co');
+    return res.json({ online: true });
+  } catch {
+    return res.status(503).json({ online: false, message: 'No internet connection.' });
+  }
+});
 
 app.listen(config.port, () => {
   console.log(`Backend running on http://localhost:${config.port}`);

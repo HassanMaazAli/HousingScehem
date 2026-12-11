@@ -1,10 +1,12 @@
 const BASE = import.meta.env.VITE_API_URL || '';
 
 const responseCache = new Map();
-const CACHE_TTL_MS = 45 * 1000; // 45 seconds
+const inFlightRequests = new Map();
+const CACHE_TTL_MS = 60 * 1000; // 60 seconds
 
 export function clearApiCache() {
   responseCache.clear();
+  inFlightRequests.clear();
 }
 
 export class ApiError extends Error {
@@ -19,49 +21,71 @@ async function request(path, { method = 'GET', body, useCache = true } = {}) {
   const isGet = method === 'GET';
   const cacheKey = `${method}:${path}`;
 
-  if (isGet && useCache && responseCache.has(cacheKey)) {
+  if (isGet && useCache) {
     const cached = responseCache.get(cacheKey);
-    if (Date.now() - cached.timestamp < CACHE_TTL_MS) {
+    if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
       return cached.data;
+    }
+    if (inFlightRequests.has(cacheKey)) {
+      return inFlightRequests.get(cacheKey);
     }
   }
 
-  const isFormData = body instanceof FormData;
-  let res;
+  const execute = async () => {
+    const isFormData = body instanceof FormData;
+    let res;
 
-  try {
-    res = await fetch(`${BASE}/api${path}`, {
-      method,
-      credentials: 'include',
-      headers: !isFormData && body ? { 'Content-Type': 'application/json' } : undefined,
-      body: isFormData ? body : body ? JSON.stringify(body) : undefined,
-    });
-  } catch {
-    throw new ApiError(
-      'Cannot reach the server. Make sure the backend is running (npm run dev in the backend folder) and try again.',
-      0
-    );
+    try {
+      res = await fetch(`${BASE}/api${path}`, {
+        method,
+        credentials: 'include',
+        headers: !isFormData && body ? { 'Content-Type': 'application/json' } : undefined,
+        body: isFormData ? body : body ? JSON.stringify(body) : undefined,
+      });
+    } catch {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('app:network-offline'));
+        if (!navigator.onLine) {
+          throw new ApiError('No internet connection. Please connect to Wi-Fi and try again.', 0);
+        }
+      }
+      throw new ApiError(
+        'Cannot reach the server. Make sure the backend is running (npm run dev in the backend folder) and try again.',
+        0
+      );
+    }
+
+    let data = null;
+    try {
+      data = await res.json();
+    } catch {
+      // empty or non-JSON response
+    }
+
+    if (!res.ok) {
+      if (res.status >= 500 && typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('app:network-offline'));
+      }
+      throw new ApiError(data?.message || 'Something went wrong. Please try again.', res.status);
+    }
+
+    if (isGet && useCache) {
+      responseCache.set(cacheKey, { data, timestamp: Date.now() });
+    } else if (!isGet) {
+      // Clear cached lists whenever data is created, updated, favorited, or deleted
+      clearApiCache();
+    }
+
+    return data;
+  };
+
+  if (isGet && useCache) {
+    const promise = execute().finally(() => inFlightRequests.delete(cacheKey));
+    inFlightRequests.set(cacheKey, promise);
+    return promise;
   }
 
-  let data = null;
-  try {
-    data = await res.json();
-  } catch {
-    // empty or non-JSON response
-  }
-
-  if (!res.ok) {
-    throw new ApiError(data?.message || 'Something went wrong. Please try again.', res.status);
-  }
-
-  if (isGet) {
-    responseCache.set(cacheKey, { data, timestamp: Date.now() });
-  } else {
-    // Clear cached lists whenever data is created, updated, favorited, or deleted
-    clearApiCache();
-  }
-
-  return data;
+  return execute();
 }
 
 function buildQuery(params = {}) {
@@ -77,7 +101,6 @@ function buildQuery(params = {}) {
 
 export const api = {
   // Auth
-// Auth
   signup: (payload) => request('/auth/signup', { method: 'POST', body: payload }),
   login: (payload) => request('/auth/login', { method: 'POST', body: payload }),
   logout: () => {
@@ -93,8 +116,8 @@ export const api = {
   updateProfile: (payload) => request('/user/profile', { method: 'PATCH', body: payload }),
 
   // Seller / Landlord Listings & Inquiries
-  getMyListings: () => request('/properties/my-listings'),
-  getInquiries: () => request('/properties/inquiries'),
+  getMyListings: () => request('/properties/my-listings', { useCache: false }),
+  getInquiries: () => request('/properties/inquiries', { useCache: false }),
   updatePropertyStatus: (id, status) =>
     request(`/properties/${id}/status`, { method: 'PATCH', body: { status } }),
   deleteProperty: (id) => request(`/properties/${id}`, { method: 'DELETE' }),

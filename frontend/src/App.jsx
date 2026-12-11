@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import OfflinePopup from './components/OfflinePopup';
 
 import Login from './pages/Login';
 import Signup from './pages/Signup';
@@ -32,6 +33,7 @@ export default function App() {
 
   return (
     <div key={location.pathname} className="page-transition">
+      <OfflinePopup />
       <Suspense fallback={<PageLoader />}>
         <Routes location={location}>
           <Route path="/" element={<Navigate to="/login" replace />} />
