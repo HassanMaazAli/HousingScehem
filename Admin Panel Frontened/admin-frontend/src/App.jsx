@@ -1,3 +1,4 @@
+
 import { useState } from 'react';
 import { useUsers } from './hooks/useUsers';
 import { useProperties } from './hooks/useProperties';
@@ -9,6 +10,7 @@ import UsersPage from './pages/UsersPage';
 import PropertiesPage from './pages/PropertiesPage';
 import InquiriesPage from './pages/InquiriesPage';
 import Toast from './components/common/Toast';
+import OfflinePopup from './components/OfflinePopup';
 
 export default function App() {
   const [activePage, setActivePage] = useState('dashboard');
@@ -70,7 +72,8 @@ export default function App() {
     deleteInquiry,
   } = useInquiries();
 
-  const notify = (message, type = 'success') => setToast({ message, type });
+  const notify = (message, type = 'success') =>
+    setToast({ message, type });
 
   const handleNavigate = (targetPage) => {
     if (targetPage === 'dashboard') {
@@ -98,10 +101,18 @@ export default function App() {
 
   return (
     <div className="flex min-h-screen bg-gray-100">
-      <Sidebar activePage={activePage} onNavigate={handleNavigate} />
+      <OfflinePopup />
+
+      <Sidebar
+        activePage={activePage}
+        onNavigate={handleNavigate}
+      />
 
       <div className="flex-1 flex flex-col">
-        <Header title={pageTitles[activePage]} onRefresh={handleRefresh} />
+        <Header
+          title={pageTitles[activePage]}
+          onRefresh={handleRefresh}
+        />
 
         <main className="flex-1">
           {activePage === 'dashboard' && (
@@ -180,7 +191,9 @@ export default function App() {
       <Toast
         message={toast.message}
         type={toast.type}
-        onClose={() => setToast({ message: '', type: 'success' })}
+        onClose={() =>
+          setToast({ message: '', type: 'success' })
+        }
       />
     </div>
   );
